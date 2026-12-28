@@ -13,6 +13,10 @@ ShellRoot {
             console.log("PROBE_READY", ready);
             if (ready && Quickshell.env("BAR_TEST_SOCKET_DIR"))
                 console.log("PROBE_ORDER", groups("DP-1")[0].windows.map(c => c.address).join(","));
+            if (ready && Quickshell.env("BAR_TEST_SOCKET_DIR")) {
+                const special = groups("DP-1").find(w => w.special);
+                if (special) console.log("PROBE_SPECIAL", special.label, special.windows.map(c => c.address).join(","));
+            }
             if (ready && Quickshell.env("BAR_TEST_COMMAND") && !sentCommand) {
                 sentCommand = true;
                 nextLayout();
@@ -24,5 +28,5 @@ ShellRoot {
                 console.log("PROBE_ORDER", groups("DP-1")[0].windows.map(c => c.address).join(","));
         }
     }
-    Timer { interval: 2500; running: true; onTriggered: { console.log("PROBE_FINAL", state.ready); if (Quickshell.env("BAR_TEST_SOCKET_DIR")) console.log("PROBE_TITLE", state.title("DP-1")); Qt.quit(); } }
+    Timer { interval: 2500; running: true; onTriggered: { console.log("PROBE_FINAL", state.ready); console.log("PROBE_LANGUAGE", state.language); if (Quickshell.env("BAR_TEST_SOCKET_DIR")) console.log("PROBE_TITLE", state.title("DP-1")); Qt.quit(); } }
 }

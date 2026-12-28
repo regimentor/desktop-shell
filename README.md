@@ -1,7 +1,7 @@
 # Daevox Shell
 
 Панель, лаунчер и включаемые уведомления работают в одном процессе Quickshell.
-Проверяемая платформа: Quickshell 0.3.1, Qt 6.11.2, Hyprland 0.56.2 и UWSM.
+Проверяемая платформа: Quickshell 0.3.1, Qt 6.11.2, Hyprland 0.56.2 или 0.57.2 и UWSM.
 
 [Архитектура](docs/architecture.md) · [Панель](docs/bar.md) ·
 [Уведомления](docs/notifications.md) · [Снимок исходников](docs/launcher-source.md)

@@ -3,16 +3,29 @@
 function empty() {
     return { monitors: [], workspaces: [], clients: [], active: "", keyboard: null, history: {}, urgent: {} };
 }
+// Hyprland 0.57 identifies special workspaces by address across all three IPC replies.
+function workspaceId(w) {
+    if (typeof w.id === "number") return w.id;
+    if (w.type === "special" && typeof w.address === "string" && w.address.startsWith("special:"))
+        return w.address;
+}
+function withWorkspaceId(w) {
+    return typeof w.id === "number" ? w : Object.assign({}, w, { id: workspaceId(w) });
+}
+function validSpecialWorkspace(w) {
+    // Hyprland 0.57.2 omits id when no special workspace is open.
+    return workspaceId(w) !== undefined || (w.id === undefined && w.address === "" && w.type === "" && w.name === "");
+}
 function validate(s) {
-    if (!s.version || typeof s.version.version !== "string" || !/^0\.56\.2(?:$|[-+])/.test(s.version.version))
-        throw new Error("Requires Hyprland 0.56.2");
+    if (!s.version || typeof s.version.version !== "string" || !/^0\.(56|57)\.2(?:$|[-+])/.test(s.version.version))
+        throw new Error("Requires Hyprland 0.56.2 or 0.57.2");
     if (!Array.isArray(s.monitors) || !Array.isArray(s.workspaces) || !Array.isArray(s.clients)
         || !s.devices || !Array.isArray(s.devices.keyboards) || !s.activewindow || typeof s.activewindow !== "object" || Array.isArray(s.activewindow))
         throw new Error("Invalid snapshot schema");
     if (s.monitors.some(m => typeof m.name !== "string" || !m.activeWorkspace || !m.specialWorkspace
-            || typeof m.activeWorkspace.id !== "number" || typeof m.specialWorkspace.id !== "number")
-        || s.workspaces.some(w => typeof w.id !== "number" || typeof w.monitor !== "string" || typeof w.name !== "string")
-        || s.clients.some(c => typeof c.address !== "string" || !c.workspace || typeof c.workspace.id !== "number" || typeof c.title !== "string"))
+            || typeof m.activeWorkspace.id !== "number" || !validSpecialWorkspace(m.specialWorkspace))
+        || s.workspaces.some(w => workspaceId(w) === undefined || typeof w.monitor !== "string" || typeof w.name !== "string")
+        || s.clients.some(c => typeof c.address !== "string" || !c.workspace || workspaceId(c.workspace) === undefined || typeof c.title !== "string"))
         throw new Error("Invalid monitor/workspace/window schema");
     if (s.devices.keyboards.some(k => !k || typeof k.name !== "string"))
         throw new Error("Invalid keyboard schema");
@@ -22,6 +35,11 @@ function focus(history, workspace, address) {
 }
 function reconcile(previous, s, events) {
     validate(s);
+    s = Object.assign({}, s, {
+        monitors: s.monitors.map(m => Object.assign({}, m, { specialWorkspace: withWorkspaceId(m.specialWorkspace) })),
+        workspaces: s.workspaces.map(withWorkspaceId),
+        clients: s.clients.map(c => Object.assign({}, c, { workspace: withWorkspaceId(c.workspace) }))
+    });
     const addresses = s.clients.map(c => c.address);
     const order = previous.clients.map(c => c.address).filter(a => addresses.includes(a));
     for (const event of events) {
@@ -64,11 +82,11 @@ function groups(state, output) {
     const workspaces = state.workspaces.filter(w => w.monitor === output).slice();
     if (!workspaces.some(w => w.id === monitor.activeWorkspace.id))
         workspaces.push({ id: monitor.activeWorkspace.id, name: monitor.activeWorkspace.name, monitor: output });
-    const result = workspaces.map(w => ({ id: w.id, name: w.name, special: w.id < 0,
+    const result = workspaces.map(w => ({ id: w.id, name: w.name, special: w.type === "special" || w.id < 0,
         active: w.id === monitor.activeWorkspace.id || w.id === monitor.specialWorkspace.id,
         windows: workspaceWindows(state, w) }))
         .filter(w => !w.special || w.active || w.windows.length)
-        .sort((a, b) => Number(a.special) - Number(b.special) || a.id - b.id);
+        .sort((a, b) => Number(a.special) - Number(b.special) || (typeof a.id === "string" ? a.id.localeCompare(b.id) : a.id - b.id));
     const specialCount = result.filter(w => w.special).length;
     return result.map(w => Object.assign({}, w, { label: w.special ? (specialCount === 1 ? "S" : w.name.replace(/^special:/, "")) : String(w.id) }));
 }

@@ -21,6 +21,15 @@ BASE = {
 
 def run_case(case):
     snapshot = json.loads(json.dumps(BASE))
+    if case in ('hyprland-0.57.2', 'special-open', 'special-hidden'):
+        snapshot['version']['version'] = '0.57.2'
+        snapshot['monitors'][0]['specialWorkspace'] = {'address': '', 'type': '', 'name': ''}
+    if case in ('special-open', 'special-hidden'):
+        special = dict(address='special:m', type='special', name='special:m')
+        snapshot['workspaces'].append(dict(special, monitor='DP-1'))
+        snapshot['clients'].append(dict(snapshot['clients'][0], address='0xb', workspace=special, title='Scratch'))
+        if case == 'special-open':
+            snapshot['monitors'][0]['specialWorkspace'] = special
     if case == 'scrolling':
         snapshot['workspaces'][0]['tiledLayout'] = 'scrolling'
         snapshot['clients'][0].update(at=[200, 0], floating=False)
@@ -114,10 +123,14 @@ def run_case(case):
         assert process.returncode == 0, output
         assert not errors, errors
         assert 'PROBE_FINAL true' in output, output
-        assert 'Окно ✓' in output, output
+        assert ('Scratch' if case == 'special-open' else 'Окно ✓') in output, output
         assert 'TypeError' not in output and 'ReferenceError' not in output, output
-        if case == 'healthy':
+        if case in ('healthy', 'hyprland-0.57.2'):
+            assert 'PROBE_ORDER 0xa' in output, output
             assert len(requests) == 6, requests  # No polling while idle.
+        elif case in ('special-open', 'special-hidden'):
+            assert 'PROBE_LANGUAGE EN' in output, output
+            assert 'PROBE_SPECIAL S 0xb' in output, output
         elif case == 'events':
             assert requests.count('j/clients') >= 2, requests
         elif case == 'scrolling':
@@ -133,5 +146,5 @@ def run_case(case):
         print('PASS transport:', case, len(requests), 'requests')
 
 
-for case in ['healthy', 'scrolling', 'events', 'malformed', 'schema', 'timeout', 'disconnect', 'command-timeout']:
+for case in ['special-open', 'special-hidden', 'hyprland-0.57.2', 'healthy', 'scrolling', 'events', 'malformed', 'schema', 'timeout', 'disconnect', 'command-timeout']:
     run_case(case)
