@@ -41,9 +41,8 @@ HTML не является готовой реализацией Quickshell.
 
 ### Интерактивный образец для выбора
 
-Создан [HTML-прототип](../../../launcher/notification-prototype.html?variant=A)
-и [инструкция запуска](../../../launcher/notification-prototype.md).
-Предпросмотр: http://127.0.0.1:8767/notification-prototype.html?variant=A.
+Создан HTML-прототип (`3af07b4:launcher/notification-prototype.html`)
+и инструкция запуска (`3af07b4:launcher/notification-prototype.md`).
 
 - A — подробная лента групп в окне шириной 560 px; рекомендуемый вариант.
 - B — компактный сгруппированный список и область просмотра выбранного сообщения.
