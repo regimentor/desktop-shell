@@ -17,6 +17,8 @@ ShellRoot {
             state: barState
             icons: iconResolver
             clock: wallClock
+            battery: ({ level: 0.73, charging: true, plugged: true })
+            batteries: [{name:"DualSense",percent:80},{name:"Headphones",percent:16}]
         }
     }
     function find(item, name) {
@@ -32,6 +34,12 @@ ShellRoot {
             for (const panel of panels.instances) {
                 const strip = root.find(panel.contentItem, "workspaces");
                 const right = root.find(panel.contentItem, "rightModules");
+                const battery = root.find(right, "systemBattery");
+                const date = root.find(right, "dateTime");
+                if (!battery.visible || battery.x + battery.width + right.spacing !== date.x
+                    || !right.children.some(item => item.visible && item.text?.startsWith("BT 80%"))) {
+                    console.error("UI_FAIL battery"); Qt.quit(); return;
+                }
                 if (!strip || !right || strip.x + strip.width > right.x || panel.exclusiveZone !== 30) {
                     console.error("UI_FAIL geometry"); Qt.quit(); return;
                 }

@@ -38,6 +38,7 @@ ShellRoot {
         state: fixture
         icons: iconResolver
         clock: wallClock
+        battery: ({ level: 1, charging: false, plugged: true })
     }
     function find(item, name) {
         if (item.objectName === name) return item;

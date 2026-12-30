@@ -1,12 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import "../shared" as Shared
 import Quickshell.Services.SystemTray
 
 Row {
     id: root
     required property var theme
-    required property var panel
+    readonly property bool menuOpen: contextMenu.visible
+    Shared.DaevoxContextMenu {
+        id: contextMenu
+        theme: root.theme
+    }
     spacing: 5
     Repeater {
         model: SystemTray.items
@@ -31,8 +35,7 @@ Row {
             }
             function menu(): void {
                 if (!modelData.hasMenu) return;
-                const point = item.mapToItem(root.panel.contentItem, 0, height);
-                modelData.display(root.panel, Math.round(point.x), Math.round(point.y));
+                contextMenu.open(item, modelData.menu)
             }
             MouseArea {
                 id: mouse
@@ -51,9 +54,14 @@ Row {
                     event.accepted = true;
                 }
             }
-            ToolTip.visible: mouse.containsMouse
-            ToolTip.delay: 500
-            ToolTip.text: [modelData.tooltipTitle || modelData.title, modelData.tooltipDescription].filter(Boolean).join("\n")
+            Shared.DaevoxTooltip {
+                target: item
+                theme: root.theme
+                hovered: mouse.containsMouse && !root.menuOpen
+                text: item.modelData.tooltipTitle || item.modelData.title
+                description: item.modelData.tooltipDescription
+                icon: item.modelData.icon
+            }
         }
     }
 }

@@ -1,3 +1,5 @@
 DaevoxTheme 1.0 DaevoxTheme.qml
 Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
+DaevoxTooltip 1.0 DaevoxTooltip.qml
+DaevoxContextMenu 1.0 DaevoxContextMenu.qml

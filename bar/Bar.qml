@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import "../shared" as Shared
 import Quickshell
 
 PanelWindow {
@@ -7,6 +7,8 @@ PanelWindow {
     required property var state
     required property var icons
     required property var clock
+    property var battery: null
+    property var batteries: []
     Theme { id: barTheme }
     anchors { top: true; left: true; right: true }
     implicitHeight: barTheme.height
@@ -41,9 +43,12 @@ PanelWindow {
             font.family: barTheme.fontFamily
             font.pixelSize: barTheme.fontSize
             MouseArea { id: titleHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
-            ToolTip.visible: titleHover.containsMouse && title.truncated
-            ToolTip.delay: 500
-            ToolTip.text: text
+            Shared.DaevoxTooltip {
+                target: title
+                theme: barTheme
+                hovered: titleHover.containsMouse && title.truncated && !tray.menuOpen
+                text: title.text
+            }
         }
         Row {
             id: right
@@ -52,7 +57,26 @@ PanelWindow {
             anchors.rightMargin: barTheme.padding
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            Tray { theme: barTheme; panel: barWindow }
+            Text {
+                id: devices
+                visible: barWindow.batteries.length > 0
+                height: 24
+                verticalAlignment: Text.AlignVCenter
+                text: "BT " + barWindow.batteries.slice(0, 2).map(d => d.percent + "%").join(" · ")
+                    + (barWindow.batteries.length > 2 ? " +" + (barWindow.batteries.length - 2) : "")
+                color: barTheme.accent
+                font.family: barTheme.fontFamily
+                font.pixelSize: barTheme.fontSize
+                HoverHandler { id: batteryHover }
+                Shared.DaevoxTooltip {
+                    target: devices
+                    theme: barTheme
+                    hovered: batteryHover.hovered && !tray.menuOpen
+                    delay: 0
+                    text: barWindow.batteries.map(d => d.name + " · " + d.percent + "%").join("\n")
+                }
+            }
+            Tray { id: tray; theme: barTheme }
             Rectangle {
                 width: languageText.implicitWidth + 8
                 height: 24
@@ -75,7 +99,23 @@ PanelWindow {
                     onClicked: barWindow.state.nextLayout()
                 }
             }
+            BatteryIndicator {
+                id: systemBattery
+                Shared.DaevoxTooltip {
+                    target: systemBattery
+                    theme: barTheme
+                    hovered: systemBattery.hovered && !tray.menuOpen
+                    delay: 0
+                    text: systemBattery.tooltipText
+                }
+                objectName: "systemBattery"
+                theme: barTheme
+                level: barWindow.battery?.level ?? -1
+                charging: barWindow.battery?.charging ?? false
+                plugged: barWindow.battery?.plugged ?? false
+            }
             Text {
+                objectName: "dateTime"
                 text: Qt.formatDateTime(barWindow.clock.date, "dd.MM.yyyy  HH:mm")
                 height: 24
                 verticalAlignment: Text.AlignVCenter
