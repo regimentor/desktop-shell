@@ -37,7 +37,9 @@ Item {
         }
         return result;
     }
+    function openProfiles(): void { profiles.open(); }
     function reset(): void {
+        profiles.close();
         picker.close();
         selectedKey = "system";
         expanded = {};
@@ -87,7 +89,7 @@ Item {
     }
     function chooseOutput(index: int): void {
         if (index < 0 || index >= audio.outputs.length) return;
-        if (pickerForSystem) audio.setDefaultOutput(audio.outputs[index]);
+        if (pickerForSystem) { audio.outputChosen(); audio.setDefaultOutput(audio.outputs[index]); }
         else if (pickerGroup) router.move(pickerGroup, audio.outputs[index]);
         else return;
         picker.close();
@@ -114,7 +116,7 @@ Item {
         HoverHandler { enabled: parent.enabled; cursorShape: Qt.PointingHandCursor }
         objectName: "systemOutputButton"
         anchors.top: system.bottom
-        width: parent.width
+        width: parent.width - profileButton.width
         height: 24
         enabled: root.audio.ready && root.audio.outputs.length > 0
         text: "Устройство по умолчанию ▾"
@@ -137,6 +139,25 @@ Item {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => root.keyHandler(event)
         Accessible.name: "Устройство вывода по умолчанию"
+    }
+    AudioProfiles { id: profiles; theme: root.theme }
+    Button {
+        id: profileButton
+        anchors.top: system.bottom
+        anchors.right: parent.right
+        width: 184
+        height: 24
+        focusPolicy: Qt.NoFocus
+        background: Rectangle { radius: 6; color: profileButton.hovered ? root.theme.surface : root.theme.transparent }
+        contentItem: Text {
+            text: "Профили Bluetooth · Alt+P"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font.family: root.theme.fontFamily
+            font.pixelSize: root.theme.smallFontSize
+            color: root.theme.accent
+        }
+        onClicked: profiles.open()
     }
     ListView {
         id: list

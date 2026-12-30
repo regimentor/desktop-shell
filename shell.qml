@@ -11,7 +11,9 @@ import "launcher" as Launcher
 ShellRoot {
     id: root
     Desktop.DesktopState { id: desktopState }
-    Bar.BarRuntime { desktop: desktopState }
+    Loader { id: nativeBluetooth; source: "launcher/bluetooth/NativeAgent.qml" }
+    Loader { id: radio; source: "launcher/bluetooth/Bluez.qml" }
+    Bar.BarRuntime { desktop: desktopState; batteries: launcher.batteries }
     Loader {
         id: notificationRuntime
         active: Quickshell.env("DAEVOX_NOTIFICATIONS") === "1"
@@ -20,6 +22,8 @@ ShellRoot {
     Dev.DevModel { id: environments }
     Launcher.Launcher {
         devModel: environments
+        bluetoothService: radio.item
+        bluetoothAgent: nativeBluetooth.item?.agent ?? null
         id: launcher
         desktop: desktopState
         notifications: notificationRuntime.item ? notificationRuntime.item.model : null

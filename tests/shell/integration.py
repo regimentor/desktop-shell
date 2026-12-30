@@ -78,6 +78,13 @@ try:
     stop()
     if not repository: (work/'module').rename(module)
     start(True)
+    if os.environ.get("DAEVOX_TEST_BLUETOOTH") == "1":
+        state = wait(lambda s: s["bluetooth"]["agent"] and s["bluetooth"]["unlocked"])
+        assert not state["bluetooth"]["defaultAgent"]
+        ipc("bluetooth")
+        wait(lambda s: s["visible"] and s["bluetooth"]["available"])
+        ipc("close")
+        wait(lambda s: not s["visible"])
     pid=proc.pid
     subprocess.run(['gdbus','call','--session','--dest','org.freedesktop.Notifications','--object-path','/org/freedesktop/Notifications','--method','org.freedesktop.Notifications.Notify','Shell test','0','','Received while closed','body',"['default', 'Open']",'{}','0'],env=env,check=True,capture_output=True)
     wait(lambda s:not s['visible'] and s['notifications']['total']==1)

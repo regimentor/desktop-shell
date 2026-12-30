@@ -40,6 +40,7 @@ Scope {
     function usable(node: var): bool {
         return ready && node && nodes.includes(node) && node.ready && node.audio !== null;
     }
+    signal outputChosen()
     function setDefaultOutput(node: var): void {
         if (!usable(node) || !outputs.includes(node)) return;
         Pipewire.preferredDefaultAudioSink = node;

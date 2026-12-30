@@ -16,6 +16,9 @@ PanelWindow {
     required property var desktop
     readonly property var modeNames: ["apps", "audio", "notifications", "dev", "bluetooth"]
     property string mode: "apps"
+    property var bluetoothService: null
+    property var bluetoothAgent: null
+    readonly property var batteries: bluetoothPane.batteries
     property var devModel: null
     property var notifications: null
     readonly property real panelTop: modes.y + modes.height + 4
@@ -131,7 +134,9 @@ PanelWindow {
             mode: mode, audioApplications: audio.groups.length, audioReady: audio.ready,
             routingAvailable: router.available, routingMessage: router.message,
             results: apps.results.length, selected: list.currentIndex,
-            bluetooth: {loaded: bluetoothPane.loaded, available: bluetoothPane.available},
+            bluetooth: {loaded: bluetoothPane.loaded, available: bluetoothPane.available,
+                agent: !!bluetoothAgent?.ready, defaultAgent: !!bluetoothAgent?.defaultGranted,
+                unlocked: !!bluetoothAgent?.unlocked},
             dev: {ready: !!devModel?.ready, incus: !!devModel?.incus, containers: devModel?.containers.length || 0,
                 error: devModel?.actionError || devModel?.error || "", results: devPane.rows.length},
             notifications: notifications ? {ready: notifications.ready, total: notifications.records.filter(row => !row.transient).length,
@@ -154,6 +159,10 @@ PanelWindow {
 
     function handleKey(event: var, editing: bool): void {
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
+        if (mode === "bluetooth" && bluetoothPane.modal) {
+            event.accepted = bluetoothPane.handleKey(event)
+            return
+        }
         if (alt && event.key >= Qt.Key_1 && event.key < Qt.Key_1 + modeNames.length) {
             switchMode(modeNames[event.key - Qt.Key_1]);
             event.accepted = true;
@@ -198,6 +207,7 @@ PanelWindow {
             else if (!ctrl && event.key === Qt.Key_Left) audioPane.changeVolume(-0.05);
             else if (!ctrl && event.key === Qt.Key_Right) audioPane.changeVolume(0.05);
             else if (alt && event.key === Qt.Key_M) audioPane.toggleMute();
+            else if (alt && event.key === Qt.Key_P) audioPane.openProfiles();
             else if (alt && event.key === Qt.Key_O) audioPane.openPicker(audioPane.selectedGroup);
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 if (!event.isAutoRepeat && audioPane.selectedRow && !audioPane.selectedRow.node)
@@ -283,6 +293,7 @@ PanelWindow {
             TextField {
                 id: search
                 objectName: "launcherSearch"
+                enabled: !bluetoothPane.modal
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -432,6 +443,12 @@ PanelWindow {
             }
             BT.BluetoothPane {
                 id: bluetoothPane
+                service: root.bluetoothService
+                agent: root.bluetoothAgent
+                audio: audio
+                silenced: !!root.notifications?.dnd || !!root.notifications?.blocked
+                onPromptRequested: root.openMode("bluetooth")
+                onSearchRequested: if (root.opened) search.forceActiveFocus()
                 visible: root.mode === "bluetooth"
                 active: root.opened && root.mode === "bluetooth"
                 opacity: root.modeReveal

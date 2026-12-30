@@ -3,6 +3,33 @@ import QtQuick
 QtObject {
     id: root
     required property var adapter
+    property var agent: null
+    property var monitor: null
+    property string failure: ""
+    property Connections results: Connections {
+        target: root.agent
+        function onFinished(device, method, error) {
+            if (method === "RemoveDevice" && !error) root.agent.save(device, false, false)
+            if (method === "RemoveDevice" || method === "Rename") {
+                root.failure = error ? "Не удалось изменить устройство · " + error : ""
+                return
+            }
+            if (!root.request || root.request.path !== device || root.request.method !== method) return
+            if (error && error !== "AlreadyConnected") {
+                root.failure = ({
+                    AuthenticationRejected: "Сопряжение отклонено", AuthenticationCanceled: "Сопряжение отменено",
+                    AuthenticationFailed: "Ошибка проверки кода", AuthenticationTimeout: "Время сопряжения истекло",
+                    Rejected: "Доступ отклонён", NotAuthorized: "Доступ запрещён", AgentUnavailable: "Агент недоступен",
+                    InProgress: "Операция уже выполняется"
+                })[error] || "Ошибка Bluetooth · " + error
+                deadline.stop()
+                root.request = null
+            } else {
+                root.request.awaiting = false
+                root.checkRequest()
+            }
+        }
+    }
     property string query: ""
     readonly property var devices: adapter?.enabled
         ? adapter.devices.values.filter(d => !!d) : []
@@ -103,6 +130,7 @@ QtObject {
         if (request.power) {
             if (target && target === adapter && target.enabled !== request.value) return
         } else if (target && devices.includes(target)) {
+            if (request.awaiting) return
             if (request.trust) {
                 if ((target.paired || target.trusted) && target.trusted !== request.value) return
             } else if (request.pair ? !target.paired : target.connected !== request.value) return
@@ -110,7 +138,10 @@ QtObject {
         deadline.stop()
         request = null
     }
-    property Timer deadline: Timer { interval: root.request?.pair ? 60000 : root.timeoutMs }
+    property Timer deadline: Timer {
+        interval: root.request?.pair ? 90000 : root.timeoutMs
+        onTriggered: if (root.request?.pair && root.agent) root.agent.cancel()
+    }
 
     function canToggleTrust(device) {
         return !!device && device !== group && (device.paired || device.trusted === true)
@@ -118,6 +149,7 @@ QtObject {
 
     function toggleTrust() {
         if (busy || confirming || !canToggleTrust(selected)) return
+        failure = ""
         request = {target: selected, value: !selected.trusted, trust: true}
         deadline.restart()
         selected.trusted = request.value
@@ -130,9 +162,14 @@ QtObject {
             return
         }
         const pair = !selected.connected && !selected.paired
-        request = {target: selected, value: !selected.connected, pair: pair}
+        failure = ""
+        const method = pair ? "Pair" : selected.connected ? "Disconnect" : "Connect"
+        if (monitor && !pair) monitor.manual(selected, selected.connected)
+        request = {target: selected, path: selected.dbusPath, method, awaiting: !!agent,
+                   value: !selected.connected, pair: pair}
         deadline.restart()
-        if (pair) selected.pair()
+        if (agent) agent.perform(selected.dbusPath, method, "")
+        else if (pair) selected.pair()
         else if (selected.connected) selected.disconnect()
         else selected.connect()
     }
@@ -144,6 +181,7 @@ QtObject {
             return
         }
         cancel()
+        failure = ""
         request = {target: adapter, value: !adapter.enabled, power: true}
         deadline.restart()
         adapter.enabled = !adapter.enabled

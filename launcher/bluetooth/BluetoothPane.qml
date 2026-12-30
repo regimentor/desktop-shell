@@ -8,16 +8,25 @@ Item {
     required property var theme
     required property string query
     required property bool active
-    property var adapter: backend.item?.adapter ?? null
-    readonly property bool loaded: backend.status === Loader.Ready
+    property var service: null
+    property var agent: null
+    property var audio: null
+    property bool silenced: false
+    readonly property var runtime: service || backend.item
+    readonly property var batteries: monitor.batteries
+    readonly property bool modal: !!dialog.page
+    signal promptRequested()
+    signal searchRequested()
+    property var adapter: runtime?.adapter ?? null
+    readonly property bool loaded: !!runtime
     readonly property bool available: !!devices.adapter
     readonly property bool discovering: !!adapter?.enabled && !!adapter.discovering && !devices.confirming
     readonly property var scanTarget: active && adapter?.enabled ? adapter : null
     property var scanOwner: null
     readonly property bool searching: discovering || (!!scanOwner && !devices.confirming)
     readonly property string hint: devices.confirming ? "Enter Выключить · Esc Отмена"
-        : devices.error || (devices.busy ? "Ожидание ответа Bluetooth…"
-        : "↑ ↓ Выбор · Enter Действие · Alt+B Питание"
+        : devices.failure || devices.error || (devices.busy ? "Ожидание ответа Bluetooth…"
+        : "Enter Действие · Alt+B Питание · Alt+E Настройки"
             + (devices.canToggleTrust(devices.selected) ? " · Alt+T Доверие" : ""))
 
     // Keep the backend alive after first use to observe outstanding operations.
@@ -27,15 +36,19 @@ Item {
         active: false
     }
     Binding {
-        target: backend.item
+        target: pane.runtime
         property: "watching"
         value: pane.active
-        when: backend.item !== null
+        when: !!pane.runtime
     }
-    readonly property var levels: backend.item?.levels ?? ({})
+    readonly property var levels: runtime?.levels ?? ({})
     onActiveChanged: {
-        if (!active) devices.expanded = false
-        if (active && !adapter) backend.active = true
+        if (!active) {
+            devices.expanded = false
+            if (modal) dialog.dismiss()
+            if (devices.request?.pair && devices.busy) agent?.cancel()
+        }
+        if (active && !service && !adapter) backend.active = true
         else devices.cancel()
     }
     function stopScan() {
@@ -66,18 +79,45 @@ Item {
         interval: 2000
         running: pane.loaded && !pane.available
     }
+    DeviceMonitor {
+        id: monitor
+        adapter: pane.service?.adapter ?? null
+        agent: pane.agent
+        audio: pane.audio
+        silenced: pane.silenced
+    }
+    DeviceDialog {
+        id: dialog
+        anchors.fill: parent
+        theme: pane.theme
+        devices: devices
+        monitor: monitor
+        agent: pane.agent
+        onPromptRequested: pane.promptRequested()
+        onClosed: pane.searchRequested()
+    }
     BluetoothModel {
         id: devices
         adapter: pane.adapter
-        details: backend.item?.details ?? ({})
+        agent: pane.agent
+        monitor: monitor
+        details: pane.runtime?.details ?? ({})
         query: pane.query
     }
 
     function handleKey(event) {
+        if (modal) return dialog.handleKey(event)
         const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
         if (devices.confirming) {
             if (event.key === Qt.Key_Escape) devices.cancel()
             else if (enter && !event.isAutoRepeat) devices.power()
+        } else if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_E) {
+            if (!event.isAutoRepeat && devices.selected && devices.selected !== devices.group && !devices.busy)
+                dialog.show(devices.selected, "device")
+        } else if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_A) {
+            if (!event.isAutoRepeat) dialog.show(null, "agent")
+        } else if (event.key === Qt.Key_Escape && devices.request?.pair && devices.busy && agent) {
+            agent.cancel()
         } else if (event.key === Qt.Key_Down) devices.move(1)
         else if (event.key === Qt.Key_Up) devices.move(-1)
         else if (enter) {
@@ -158,7 +198,7 @@ Item {
         LabelText {
             id: action
             anchors.right: parent.right
-            anchors.rightMargin: 12
+            anchors.rightMargin: agentButton.visible ? 94 : 12
             color: devices.confirming ? pane.theme.urgent : pane.theme.accent
             text: devices.request?.power && devices.busy ? "Ожидание…"
                 : devices.adapter?.enabled ? "Выключить" : "Включить"
@@ -170,6 +210,24 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: devices.power()
+        }
+        Button {
+            id: agentButton
+            visible: !!pane.agent && !devices.confirming
+            enabled: !!pane.agent?.unlocked && !devices.busy
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 82
+            height: 30
+            text: pane.agent?.defaultGranted ? "Агент ✓" : "Агент"
+            focusPolicy: Qt.NoFocus
+            background: Rectangle { color: pane.theme.surface; radius: 6 }
+            contentItem: LabelText {
+                horizontalAlignment: Text.AlignHCenter
+                text: agentButton.text
+                color: agentButton.enabled ? pane.theme.text : pane.theme.textMuted
+            }
+            onClicked: dialog.show(null, "agent")
         }
     }
 
@@ -297,7 +355,7 @@ Item {
             }
             LabelText {
                 id: stateText
-                anchors.right: trust.visible ? trust.left : parent.right
+                anchors.right: trust.visible ? trust.left : settings.visible ? settings.left : parent.right
                 anchors.rightMargin: trust.visible ? 8 : 14
                 color: row.modelData.connected ? pane.theme.accent : pane.theme.textMuted
                 text: row.isGroup ? (devices.expanded ? "Свернуть" : "Раскрыть")
@@ -307,12 +365,27 @@ Item {
                       + (row.modelData.batteryAvailable ? " · " + devices.charge(row.modelData) : "")
             }
             Button {
+                id: settings
+                visible: !row.isGroup && !!pane.agent
+                enabled: !devices.busy && !!pane.agent?.unlocked
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 32
+                height: 30
+                focusPolicy: Qt.NoFocus
+                text: "⋯"
+                Accessible.name: "Настройки устройства"
+                background: Rectangle { color: settings.hovered ? pane.theme.border : pane.theme.transparent; radius: 6 }
+                contentItem: LabelText { text: "⋯"; horizontalAlignment: Text.AlignHCenter }
+                onClicked: dialog.show(row.modelData, "device")
+            }
+            Button {
                 id: trust
                 objectName: "trustButton"
                 visible: devices.canToggleTrust(row.modelData)
                 enabled: !devices.busy
                 anchors.right: parent.right
-                anchors.rightMargin: 10
+                anchors.rightMargin: settings.visible ? 34 : 10
                 anchors.verticalCenter: parent.verticalCenter
                 width: 88
                 height: 28
@@ -348,7 +421,7 @@ Item {
             MouseArea {
                 id: mouse
                 anchors.fill: parent
-                anchors.rightMargin: trust.visible ? trust.width + 12 : 0
+                anchors.rightMargin: (settings.visible ? 34 : 0) + (trust.visible ? trust.width + 12 : 0)
                 enabled: !devices.busy
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor

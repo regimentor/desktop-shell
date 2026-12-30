@@ -362,6 +362,8 @@ private:
     uint32_t global = 0;
 };
 
+#include "bluetooth.h"
+
 class NotificationPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
@@ -370,6 +372,7 @@ public:
         qmlRegisterType<ArchiveFiles>(uri, 1, 0, "ArchiveFiles");
         qmlRegisterType<NotificationEndpoint>(uri, 1, 0, "NotificationEndpoint");
         qmlRegisterType<LockObserver>(uri, 1, 0, "LockObserver");
+        qmlRegisterType<BluetoothAgent>(uri, 1, 0, "BluetoothAgent");
     }
 };
 #include "plugin.moc"
