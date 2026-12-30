@@ -52,6 +52,25 @@ TestCase {
         active: false
         query: ""
     }
+    function test_agentSwitch() {
+        const open = {key: Qt.Key_A, modifiers: Qt.AltModifier}
+        pane.handleKey(open)
+        const control = findChild(pane, "bluetoothAgentSwitch")
+        verify(control.visible && !control.checked)
+        verify(!findChild(pane, "bluetoothSubmit").visible)
+        waitForRendering(pane)
+        mouseClick(control)
+        verify(agent.useDefault && pane.modal)
+        pane.handleKey({key: Qt.Key_Escape})
+        pane.handleKey(open)
+        verify(control.checked)
+        keyClick(Qt.Key_Space)
+        verify(!agent.useDefault && radio.enabled)
+        agent.useDefault = true
+        verify(control.checked)
+        agent.useDefault = false
+        pane.handleKey({key: Qt.Key_Escape})
+    }
     function test_auth() {
         agent.prompt = {device:"/pad", kind:"passkey"}
         tryVerify(() => pane.modal)
@@ -60,6 +79,7 @@ TestCase {
         field.text = "abc"
         verify(!submit.enabled)
         field.text = "000042"
+        waitForRendering(pane)
         mouseClick(submit)
         compare(agent.last, "accept:000042")
         verify(!pane.modal)
@@ -83,6 +103,7 @@ TestCase {
         pane.handleKey(edit)
         verify(pane.modal)
         field.text = "Gamepad"
+        waitForRendering(pane)
         mouseClick(submit)
         compare(agent.last, "Rename:Gamepad")
         pane.handleKey(edit)

@@ -29,7 +29,8 @@ Rectangle {
         target = device
         page = mode
         input.text = mode === "device" ? devices.displayName(device) : ""
-        forceActiveFocus()
+        if (mode === "agent") agentSwitch.forceActiveFocus()
+        else forceActiveFocus()
     }
     function dismiss() {
         if (kind && page === "prompt") agent.cancel()
@@ -127,9 +128,8 @@ Rectangle {
         Caption {
             visible: dialog.page !== "device"
             text: {
-                if (dialog.page === "agent") return dialog.agent?.useDefault
-                    ? "Принимать входящие запросы через Daevox. Отключение освободит роль системного агента."
-                    : "Принимать входящие запросы сопряжения и доступа к службам через Daevox вместо текущего системного агента?"
+                if (dialog.page === "agent")
+                    return "Daevox будет принимать входящие запросы сопряжения и доступа к службам вместо текущего системного агента."
                 if (dialog.page === "forget") return "Забыть устройство? Сопряжение и настройки будут удалены."
                 switch (dialog.kind) {
                 case "confirm": return "Код совпадает с кодом на устройстве?"
@@ -144,6 +144,44 @@ Rectangle {
                 }
                 default: return ""
                 }
+            }
+        }
+        Switch {
+            id: agentSwitch
+            objectName: "bluetoothAgentSwitch"
+            visible: dialog.page === "agent"
+            enabled: !!dialog.agent?.unlocked && !dialog.kind && !dialog.devices.busy
+            text: "Использовать Daevox по умолчанию"
+            checked: !!dialog.agent?.useDefault
+            onToggled: dialog.agent.useDefault = checked
+            padding: 4
+            spacing: 10
+            opacity: enabled ? 1 : 0.5
+            indicator: Rectangle {
+                x: agentSwitch.leftPadding
+                y: (agentSwitch.height - height) / 2
+                implicitWidth: 40
+                implicitHeight: 22
+                radius: 11
+                color: agentSwitch.checked ? dialog.theme.accent : dialog.theme.surface
+                border.color: agentSwitch.visualFocus || agentSwitch.hovered ? dialog.theme.text : color
+                Rectangle {
+                    x: 3 + agentSwitch.visualPosition * 18
+                    y: 3
+                    width: 16
+                    height: 16
+                    radius: 8
+                    color: agentSwitch.checked ? dialog.theme.background : dialog.theme.text
+                    Behavior on x { NumberAnimation { duration: dialog.theme.motionQuick } }
+                }
+            }
+            contentItem: Text {
+                leftPadding: agentSwitch.indicator.width + agentSwitch.spacing
+                text: agentSwitch.text
+                color: dialog.theme.text
+                verticalAlignment: Text.AlignVCenter
+                font.family: dialog.theme.fontFamily
+                font.pixelSize: dialog.theme.fontSize
             }
         }
         Caption {
@@ -187,7 +225,7 @@ Rectangle {
         Row {
             spacing: 8
             Action {
-                text: dialog.page === "device" ? "Закрыть" : "Отмена"
+                text: dialog.page === "device" || dialog.page === "agent" ? "Закрыть" : "Отмена"
                 onClicked: dialog.dismiss()
             }
             Action {
@@ -200,16 +238,14 @@ Rectangle {
                 id: submit
                 objectName: "bluetoothSubmit"
                 primary: true
-                visible: !dialog.displayOnly
+                visible: !dialog.displayOnly && dialog.page !== "agent"
                 enabled: dialog.page === "device" ? !!input.text.trim() && input.text.trim() !== dialog.title
                     : dialog.kind === "passkey" ? /^[0-9]{1,6}$/.test(input.text) : !dialog.entering || !!input.text
                 text: dialog.page === "device" ? "Переименовать" : dialog.page === "forget" ? "Забыть"
-                    : dialog.page === "agent" ? (dialog.agent?.useDefault ? "Отключить" : "Включить")
                     : dialog.entering || dialog.kind === "confirm" ? "Подтвердить" : "Разрешить"
                 onClicked: {
                     if (dialog.kind) { dialog.agent.accept(input.text); return }
-                    if (dialog.page === "agent") dialog.agent.useDefault = !dialog.agent.useDefault
-                    else if (dialog.target) {
+                    if (dialog.target) {
                         const forget = dialog.page === "forget"
                         if (forget) dialog.monitor.manual(dialog.target, true)
                         dialog.agent.perform(dialog.target.dbusPath, forget ? "RemoveDevice" : "Rename", input.text.trim())
