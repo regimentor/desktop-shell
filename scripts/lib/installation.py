@@ -274,7 +274,7 @@ def inherited_environment(states, manager_environment=''):
 def stage_runtime(destination):
     destination.mkdir()
     shutil.copy2(ROOT / 'shell.qml', destination)
-    for directory in ('desktop', 'bar', 'launcher', 'launcher/audio', 'notifications', 'shared'):
+    for directory in ('desktop', 'bar', 'launcher', 'launcher/audio', 'launcher/dev', 'launcher/bluetooth', 'notifications', 'shared'):
         target = destination / directory
         target.mkdir(parents=True, exist_ok=True)
         for source in (ROOT / directory).iterdir():
@@ -317,7 +317,65 @@ def wait_ready(destination):
     raise RuntimeError('New shell failed readiness check: ' + last)
 
 
-def install():
+DEV = 'daevox-dev.service'
+
+
+def stage_dev(work):
+    import hashlib
+    import pwd
+    binary = HOME_DIR / '.local/bin/daevox-dev'
+    unit = UNITS / DEV
+    config_root = Path(os.environ.get('XDG_CONFIG_HOME') or HOME_DIR / '.config')
+    settings = config_root / 'daevox-dev/config.toml'
+    manifest = settings.parent / 'installed.json'
+    for path in (binary, unit, settings, manifest):
+        no_symlink_parents(path)
+    owned = json.loads(manifest.read_text()) if manifest.exists() else {}
+    for path in (binary, unit):
+        if path.exists() and owned.get(str(path)) != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise RuntimeError(f'Preserving unrecognized or modified file: {path}')
+    staged = work / 'daevox-dev'
+    source = ROOT / 'daemon/dev'
+    subprocess.run(['go', 'build', '-mod=readonly', '-trimpath', '-o', str(staged), '.'],
+                   cwd=source, check=True)
+    candidate = work / 'config/daevox-dev/config.toml'
+    candidate.parent.mkdir(parents=True)
+    if settings.exists():
+        candidate.write_bytes(settings.read_bytes())
+    else:
+        user = pwd.getpwuid(os.getuid()).pw_name
+        candidate.write_text((source / 'config.toml').read_text().replace('@USER@', user))
+    subprocess.run([str(staged), 'config', 'validate'], check=True,
+                   env=dict(os.environ, XDG_CONFIG_HOME=str(candidate.parent.parent)))
+    files = {binary: staged.read_bytes(), unit: (ROOT / 'docs/examples' / DEV).read_bytes()}
+    files[manifest] = json.dumps({str(p): hashlib.sha256(data).hexdigest()
+                                  for p, data in files.items()}).encode()
+    if not settings.exists():
+        files[settings] = candidate.read_bytes()
+    return files
+
+
+def wait_dev(binary):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        result = subprocess.run([str(binary), 'status', '--json'], capture_output=True, timeout=12)
+        if result.returncode == 0 and json.loads(result.stdout).get('v') == 1 and active(state(DEV)):
+            return
+        time.sleep(.2)
+    raise RuntimeError('Dev daemon IPC unavailable')
+
+
+def install(with_dev=False, dry=False):
+    if dry:
+        with tempfile.TemporaryDirectory(prefix='daevox-preview-') as temp:
+            stage_runtime(Path(temp) / 'runtime')
+            print(f'Would install {QML / "daevox-shell"} and enable {NEW}')
+            if with_dev:
+                for path in stage_dev(Path(temp)):
+                    print(f'Would install {path}')
+                print(f'Would enable {DEV}')
+            print('Would migrate legacy launcher and bar after readiness checks')
+        return
     for command in ('qs', '/usr/lib/qt6/bin/qmllint', 'systemctl', 'cc', 'c++', 'pkg-config', 'wayland-scanner'):
         if not shutil.which(command): raise RuntimeError('Missing dependency: ' + command)
     destination = QML / 'daevox-shell'
@@ -336,6 +394,9 @@ def install():
         work = Path(temporary)
         staged = work / 'runtime'
         stage_runtime(staged)
+        dev_files = stage_dev(work) if with_dev else {}
+        if with_dev:
+            states[DEV] = state(DEV)
         template = (ROOT / 'docs/examples/daevox-shell.service').read_text()
         if activations:
             # Notification ownership is optional; never gate shell startup on it.
@@ -354,6 +415,12 @@ def install():
         for index, (path, original, updated) in enumerate(activations):
             (recovery / f'activation-{index}.service').write_bytes(original)
         (recovery / 'activation-paths.json').write_text(json.dumps([str(p) for p, _, _ in activations]))
+        dev_previous = {}
+        for path in dev_files:
+            dev_previous[path] = path.read_bytes() if path.exists() else None
+            if path.exists():
+                shutil.copy2(path, recovery / path.name)
+        dev_changed = []
         changed_runtime = False
         changed_unit = False
         touched = []
@@ -378,11 +445,36 @@ def install():
             ctl('restart', NEW)
             print('Checking launcher IPC readiness…', flush=True)
             wait_ready(destination)
+            if with_dev:
+                for path, data in dev_files.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if path.exists() and path.read_bytes() != dev_previous[path]:
+                        raise RuntimeError(f'File changed during installation: {path}')
+                    replace_file(path, data)
+                    dev_changed.append(path)
+                    if path.name == 'daevox-dev':
+                        path.chmod(0o755)
+                ctl('daemon-reload')
+                ctl('enable', DEV)
+                ctl('restart', DEV)
+                wait_dev(HOME_DIR / '.local/bin/daevox-dev')
         except BaseException:
             failures = []
             def restore_call(*args):
                 try: ctl(*args)
                 except Exception as error: failures.append(str(error))
+            if dev_changed:
+                restore_call('stop', DEV)
+                restore_call('disable', DEV)
+                for path in reversed(dev_changed):
+                    try:
+                        if dev_previous[path] is None:
+                            if path.read_bytes() == dev_files[path]:
+                                path.unlink()
+                        else:
+                            replace_file(path, dev_previous[path])
+                    except OSError as error:
+                        failures.append(str(error))
             if changed_runtime:
                 restore_call('stop', NEW)
                 if failures:
@@ -433,13 +525,15 @@ def install():
 def main():
     parser = argparse.ArgumentParser(description='Install unified Daevox Shell or remove legacy modules. Run as your regular user, without sudo, from any directory.')
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('install', description='Build, validate, activate and migrate Daevox Shell in an active graphical session. Run without sudo, from any directory.')
+    setup = commands.add_parser('install', description='Build, validate, activate and migrate Daevox Shell in an active graphical session. Run without sudo, from any directory.')
+    setup.add_argument('--with-dev', action='store_true', help='Build and activate the optional Incus daemon')
+    setup.add_argument('--dry-run', action='store_true', help='Build and validate in temporary storage only')
     remove = commands.add_parser('uninstall', description='Remove only known legacy files; preserve history, shared theme and user files. Run without sudo, from any directory.')
     remove.add_argument('module', choices=(*LEGACY, 'all'))
     remove.add_argument('--dry-run', action='store_true', help='Show planned changes without modifying files or services.')
     args = parser.parse_args()
     if os.geteuid() == 0: raise RuntimeError('Run as your regular user, without sudo.')
-    if args.command == 'install': install()
+    if args.command == 'install': install(args.with_dev, args.dry_run)
     else: uninstall(LEGACY if args.module == 'all' else [args.module], args.dry_run)
 
 

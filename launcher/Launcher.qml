@@ -3,6 +3,8 @@ import "../shared" as Shared
 
 import QtQuick
 import "audio"
+import "bluetooth" as BT
+import "dev" as Dev
 import "../notifications" as Notifications
 import QtQuick.Controls
 import Quickshell
@@ -12,7 +14,9 @@ import Quickshell.Hyprland
 PanelWindow {
     id: root
     required property var desktop
+    readonly property var modeNames: ["apps", "audio", "notifications", "dev", "bluetooth"]
     property string mode: "apps"
+    property var devModel: null
     property var notifications: null
     readonly property real panelTop: modes.y + modes.height + 4
     property bool opened: false
@@ -73,7 +77,7 @@ PanelWindow {
         if (!target) return;
         screen = target;
         search.text = "";
-        const nextMode = ["apps", "audio", "notifications"].includes(value) ? value : "apps";
+        const nextMode = modeNames.includes(value) ? value : "apps";
         if (opened && mode !== nextMode) modeAnimation.restart();
         mode = nextMode;
         if (notificationPane.item) notificationPane.item.cancelReply();
@@ -127,6 +131,9 @@ PanelWindow {
             mode: mode, audioApplications: audio.groups.length, audioReady: audio.ready,
             routingAvailable: router.available, routingMessage: router.message,
             results: apps.results.length, selected: list.currentIndex,
+            bluetooth: {loaded: bluetoothPane.loaded, available: bluetoothPane.available},
+            dev: {ready: !!devModel?.ready, incus: !!devModel?.incus, containers: devModel?.containers.length || 0,
+                error: devModel?.actionError || devModel?.error || "", results: devPane.rows.length},
             notifications: notifications ? {ready: notifications.ready, total: notifications.records.filter(row => !row.transient).length,
                 unread: notifications.records.filter(row => !row.transient && row.unread).length,
                 dnd: notifications.dnd, lock: notifications.lockState} : null,
@@ -147,8 +154,8 @@ PanelWindow {
 
     function handleKey(event: var, editing: bool): void {
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
-        if (alt && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3)) {
-            switchMode(event.key === Qt.Key_1 ? "apps" : event.key === Qt.Key_2 ? "audio" : "notifications");
+        if (alt && event.key >= Qt.Key_1 && event.key < Qt.Key_1 + modeNames.length) {
+            switchMode(modeNames[event.key - Qt.Key_1]);
             event.accepted = true;
             return;
         }
@@ -163,10 +170,18 @@ PanelWindow {
             || (event.nativeScanCode === 0 && event.key === Qt.Key_J));
         const previous = ctrl && (event.nativeScanCode === 45
             || (event.nativeScanCode === 0 && event.key === Qt.Key_K));
+        if (mode === "bluetooth" && bluetoothPane.handleKey(event)) {
+            event.accepted = true;
+            return;
+        }
         if (event.key === Qt.Key_Escape) {
             if (mode === "notifications" && notificationPane.item && notificationPane.item.cancelReply()) {}
             else if (search.text) search.text = "";
             else close();
+        }
+        else if (mode === "bluetooth") return;
+        else if (mode === "dev") {
+            if (!devPane.handleKey(event)) return;
         }
         else if (mode === "notifications") {
             if (!notificationPane.item) return;
@@ -227,7 +242,9 @@ PanelWindow {
             Repeater {
                 model: [{ mode: "apps", icon: "apps", label: "Приложения" },
                     { mode: "audio", icon: "volume", label: "Звук" },
-                    { mode: "notifications", icon: "bell", label: "Уведомления" }]
+                    { mode: "notifications", icon: "bell", label: "Уведомления" },
+                    { mode: "dev", icon: "dev", label: "Dev Environments · Alt+4" },
+                    { mode: "bluetooth", icon: "bluetooth", label: "Bluetooth · Alt+5" }]
                 delegate: Shared.IconButton {
                     id: modeButton
                     shadowEnabled: true
@@ -275,7 +292,7 @@ PanelWindow {
                 font.family: theme.fontFamily
                 font.pixelSize: theme.searchFontSize
                 color: theme.text
-                placeholderText: root.mode === "notifications" ? "Поиск уведомлений…" : root.mode === "audio" ? "Поиск звуковых приложений…" : "Search applications…"
+                placeholderText: root.mode === "bluetooth" ? "Поиск устройств Bluetooth…" : root.mode === "dev" ? "Поиск контейнеров, портов и состояний…" : root.mode === "notifications" ? "Поиск уведомлений…" : root.mode === "audio" ? "Поиск звуковых приложений…" : "Search applications…"
                 placeholderTextColor: theme.textMuted
                 selectionColor: theme.accent
                 selectedTextColor: theme.background
@@ -413,6 +430,34 @@ PanelWindow {
                 query: search.text
                 keyHandler: event => root.handleKey(event, false)
             }
+            BT.BluetoothPane {
+                id: bluetoothPane
+                visible: root.mode === "bluetooth"
+                active: root.opened && root.mode === "bluetooth"
+                opacity: root.modeReveal
+                anchors.fill: devPane
+                theme: theme
+                query: search.text
+            }
+            Dev.DevPane {
+                id: devPane
+                visible: root.mode === "dev"
+                opacity: root.modeReveal
+                transform: Translate { y: 4 * (1 - root.modeReveal) }
+                anchors.top: parent.top
+                anchors.topMargin: theme.searchHeight + 6
+                anchors.bottom: footer.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                theme: theme
+                backend: root.devModel
+                query: search.text
+                keyHandler: event => root.handleKey(event, false)
+                onSearchFocusRequested: search.forceActiveFocus()
+                onLaunched: root.close()
+            }
             Loader {
                 id: notificationPane
                 active: root.notifications !== null
@@ -447,7 +492,9 @@ PanelWindow {
                     anchors.right: layoutIndicator.left
                     anchors.rightMargin: theme.spacing
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.mode === "notifications" ? ((root.notifications ? root.notifications.error : "") || "↑ ↓ Выбор · Enter Открыть · Backspace Удалить")
+                    text: root.mode === "bluetooth" ? bluetoothPane.hint
+                        : root.mode === "dev" ? devPane.hint
+                        : root.mode === "notifications" ? ((root.notifications ? root.notifications.error : "") || "↑ ↓ Выбор · Enter Открыть · Backspace Удалить")
                         : root.mode === "audio" ? (router.unavailableReason || "← → Громкость · Alt+M Mute · Alt+O Выход · Enter Потоки")
                         : apps.error || (apps.launching ? "Launching…" : "↑ ↓  Navigate     Enter: Launch     Esc: Close")
                     color: apps.error ? theme.accent : theme.textMuted

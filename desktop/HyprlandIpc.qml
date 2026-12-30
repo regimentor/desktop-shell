@@ -25,6 +25,13 @@ Scope {
         deadline.restart();
         socket.connected = true;
     }
+    // Quickshell 0.3.2 can still be handling QLocalSocket::errorOccurred.
+    // Disconnecting the socket inside that callback re-enters its teardown.
+    function deferFailure(epoch: int, reason: string): void {
+        Qt.callLater(() => {
+            if (epoch === root.generation) root.fail(reason);
+        });
+    }
     function fail(reason: string): void {
         ++generation;
         online = false;
@@ -83,9 +90,9 @@ Scope {
                     root.deadlineStop();
                     root.online = true;
                     root.opened();
-                } else root.fail("Event stream disconnected");
+                } else root.deferFailure(epoch, "Event stream disconnected");
             }
-            onError: error => { if (epoch === root.generation) root.fail("Event socket error " + error); }
+            onError: error => { if (epoch === root.generation) root.deferFailure(epoch, "Event socket error " + error); }
         }
     }
     function deadlineStop(): void { deadline.stop(); }
@@ -109,7 +116,7 @@ Scope {
             onError: error => {
                 // PeerClosedError is the normal response delimiter on this socket.
                 if (epoch === root.generation && !(error === 1 && sent))
-                    root.fail("Request socket error " + error);
+                    root.deferFailure(epoch, "Request socket error " + error);
             }
         }
     }

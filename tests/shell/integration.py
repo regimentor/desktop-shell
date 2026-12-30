@@ -62,6 +62,11 @@ try:
     if not repository: module.rename(work/'module')
     first=start(False)
     assert first['visible'] is False
+    ipc('bluetooth'); wait(lambda s:s['visible'] and s['mode']=='bluetooth' and s['bluetooth']['loaded'])
+    if os.environ.get("DAEVOX_TEST_BLUETOOTH"):
+        expected = os.environ["DAEVOX_TEST_BLUETOOTH"] == "1"
+        wait(lambda s: s["bluetooth"]["available"] == expected)
+    ipc('dev'); wait(lambda s:s['visible'] and s['mode']=='dev' and not s['dev']['ready'])
     ipc('notifications'); wait(lambda s:s['visible'] and s['mode']=='notifications' and s['notifications'] is None)
     ipc('open'); wait(lambda s:s['visible'] and s['mode']=='apps' and s['query']=='')
     ipc('close'); wait(lambda s:not s['visible'])

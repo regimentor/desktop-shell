@@ -1,0 +1,22 @@
+[general]
+scan_interval = "2s"
+cleanup_delay = "5s"
+operation_timeout = "10s"
+log_level = "info"
+
+[[containers]]
+name = "dev"
+project = "default"
+user = "@USER@"
+enabled = true
+auto_forward = true
+
+[containers.forward]
+listen_address = "127.0.0.1"
+min_port = 1024
+max_port = 65535
+include_ports = []
+exclude_ports = [2375, 2376, 5353, 5355, 8443, 9229]
+conflict_policy = "skip"
+
+[containers.forward.port_map]

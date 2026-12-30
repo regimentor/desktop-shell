@@ -258,6 +258,27 @@ class Installation(unittest.TestCase):
         self.assertEqual((backup/'runtime/shell.qml').read_text(),'previous')
         self.assertEqual((backup/m.NEW).read_text(),'previous unit')
 
+    def test_dev_rollback_and_repeat(self):
+        self.states[m.DEV] = info()
+        binary = self.home/'.local/bin/daevox-dev'
+        unit = self.units/m.DEV
+        settings = self.home/'.config/daevox-dev/config.toml'
+        files = {binary: b'new binary', unit: b'unit', settings: b'initial'}
+        with patch.object(m, 'stage_dev', return_value=files), patch.object(m, 'wait_dev', side_effect=RuntimeError('IPC')):
+            with self.assertRaisesRegex(RuntimeError, 'IPC'):
+                m.install(True)
+        self.assertFalse(any(p.exists() for p in files))
+        self.assertFalse(m.active(self.states[m.DEV]))
+        with patch.object(m, 'stage_dev', return_value=files), patch.object(m, 'wait_dev'):
+            m.install(True)
+            settings.write_bytes(b'user settings')
+            del files[settings]
+            m.install(True)
+        self.assertEqual(settings.read_bytes(), b'user settings')
+        self.assertTrue(os.access(binary, os.X_OK))
+        self.assertTrue(m.active(self.states[m.DEV]))
+        self.assertTrue(m.enabled(self.states[m.DEV]))
+
     def test_install_refuses_symlink_destination(self):
         outside=self.home/'outside'; outside.mkdir(); (self.qml/'daevox-shell').symlink_to(outside)
         with self.assertRaisesRegex(RuntimeError,'symbolic link'): m.install()

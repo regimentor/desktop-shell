@@ -51,6 +51,11 @@ ShellRoot {
                 launcher.switchMode("audio");
             }
             if (root.tick === 23) {
+                launcher.handleKey({key: Qt.Key_4, modifiers: Qt.AltModifier}, true);
+                root.check(launcher.mode === "dev", "Alt+4");
+                root.check(!JSON.parse(launcher.status()).dev.ready, "optional daemon");
+                launcher.handleKey({key: Qt.Key_5, modifiers: Qt.AltModifier}, true);
+                root.check(launcher.mode === "bluetooth", "Alt+5");
                 launcher.switchMode("apps");
             }
             if (root.tick === 30) {

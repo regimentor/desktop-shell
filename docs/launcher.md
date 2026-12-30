@@ -22,7 +22,7 @@ QML до остановки сервисов, затем активирует `d
 работающих конфигураций, поскольку проверить активацию нельзя.
 
 Установленная копия `~/.config/quickshell/daevox-shell/` содержит `shell.qml`,
-`desktop/`, `bar/`, `launcher/audio/`, `notifications/`, `shared/` и
+`desktop/`, `bar/`, `launcher/audio/`, `launcher/bluetooth/`, `notifications/`, `shared/` и
 `Daevox/Notifications/`. Она не зависит от checkout и старых каталогов.
 Тесты и исходники C++ не устанавливаются. При повторной установке
 предыдущий runtime сохраняется в `~/.config/quickshell/daevox-shell-backup-*/runtime`.

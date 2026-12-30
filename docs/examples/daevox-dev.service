@@ -1,0 +1,14 @@
+[Unit]
+Description=Daevox Dev Environments
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/daevox-dev serve
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
